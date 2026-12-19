@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# PyInstaller 中间产物
+build/
+
+# 打包产物：只留最新 1.9.3 的单文件 exe 和安装包（旧的 .old* / 旧 Setup 不入库）
+dist/*
+!dist/L4D2ModManager.exe
+!dist/L4D2ModManager-Setup-1.9.3.exe
+
+# 测试截屏
+tests/*.png
+
+# 个人文件
+模组分类清单.md

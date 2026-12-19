@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-density="standard">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L4D2 模组管理器</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<div class="titlebar" id="titlebar">
+  <div class="tb-brand">L4D2 模组管理器</div>
+  <div class="tb-spacer"></div>
+  <div class="tb-actions">
+    <button class="tb-btn" id="winMin" title="最小化" aria-label="最小化"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 5.5h8" stroke="currentColor" stroke-width="1.2"/></svg></button>
+    <button class="tb-btn" id="winMax" title="最大化 / 还原" aria-label="最大化"><svg width="10" height="10" viewBox="0 0 10 10"><rect x="1.2" y="1.2" width="7.6" height="7.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button>
+    <button class="tb-btn danger" id="winClose" title="关闭" aria-label="关闭"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.2"/></svg></button>
+  </div>
+</div>
+
+<div class="backdrop" aria-hidden="true">
+  <i class="blob b1"></i>
+  <i class="blob b2"></i>
+  <i class="blob b3"></i>
+</div>
+
+<div class="shell">
+  <aside class="sidebar glass">
+    <div class="brand">
+      <div class="brand-badge">L4D2</div>
+      <div class="brand-text">
+        <div class="brand-title">模组管理器</div>
+        <div class="brand-ver num" id="versionText">v1.9.3</div>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav">
+      <button class="nav-item" data-view="mods"><svg class="ico"><use href="#i-grid"/></svg><span>模组管理</span><em class="nav-count num" id="navMods"></em></button>
+      <button class="nav-item" data-view="packs"><svg class="ico"><use href="#i-layers"/></svg><span>整合包</span><em class="nav-count num" id="navPacks"></em></button>
+      <button class="nav-item" data-view="subs"><svg class="ico"><use href="#i-cloud"/></svg><span>Steam 订阅</span><em class="nav-count num" id="navSubs"></em></button>
+    </nav>
+
+    <div class="side-spacer"></div>
+
+    <div class="side-foot">
+      <div class="side-path" id="gamePath" title=""></div>
+      <div class="side-row">
+        <button class="nav-item small" id="btnChooseGame"><svg class="ico"><use href="#i-folder"/></svg><span>更换游戏目录</span></button>
+        <button class="icon-btn" id="btnAutoDetect" title="自动检测"><svg class="ico"><use href="#i-search"/></svg></button>
+      </div>
+      <div class="side-row">
+        <button class="nav-item small" id="btnSettings"><svg class="ico"><use href="#i-settings"/></svg><span>设置</span></button>
+      </div>
+      <div class="author-stamp" id="authorStamp">
+        <img class="author-avatar" src="avatar.png" alt="">
+        <div class="author-info">
+          <div class="author-name">Traveller.</div>
+          <a class="author-link" id="authorLink" href="https://github.com/LaoXei233" target="_blank" rel="noopener">github.com/LaoXei233</a>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-titles">
+        <h1 id="pageTitle">模组管理</h1>
+        <p id="pageSub" class="sub"></p>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn ghost" id="btnOpenAddons"><svg class="ico"><use href="#i-folder"/></svg><span>打开 addons</span></button>
+        <button class="btn primary" id="btnLaunch"><svg class="ico"><use href="#i-play"/></svg><span>启动游戏</span></button>
+      </div>
+    </header>
+
+    <!-- ======================= 模组管理 ======================= -->
+    <section class="view" id="viewMods">
+      <div class="kpis" id="kpis"></div>
+
+      <div class="glass toolbar">
+        <div class="search">
+          <svg class="ico"><use href="#i-search"/></svg>
+          <input id="q" type="search" placeholder="搜索 名称 / 文件名 / 工坊 ID / 作者" autocomplete="off" spellcheck="false">
+        </div>
+        <button class="pill drop" id="ddState" type="button"><span class="pk">状态</span><span class="pv" data-val="state">全部</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+        <button class="pill drop" id="ddSource" type="button"><span class="pk">来源</span><span class="pv" data-val="source">全部</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+        <button class="pill drop" id="ddLoc" type="button"><span class="pk">本地化</span><span class="pv" data-val="loc">全部</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+        <button class="pill drop" id="ddSubs" type="button"><span class="pk">订阅</span><span class="pv" data-val="subs">全部</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+        <div class="toolbar-spacer"></div>
+        <div class="btn-row">
+          <button class="btn" id="btnEnable"><svg class="ico"><use href="#i-check"/></svg><span>启用</span></button>
+          <button class="btn" id="btnDisable"><svg class="ico"><use href="#i-x"/></svg><span>禁用</span></button>
+          <button class="btn" id="btnToggle"><svg class="ico"><use href="#i-toggle"/></svg><span>切换</span></button>
+          <button class="btn" id="btnUndo"><svg class="ico"><use href="#i-undo"/></svg><span>撤销</span></button>
+          <button class="btn" id="btnRefresh"><svg class="ico"><use href="#i-refresh"/></svg><span>刷新</span></button>
+          <button class="btn" id="btnFetch"><svg class="ico"><use href="#i-download"/></svg><span>更新信息</span></button>
+          <button class="btn" id="btnAddToPack"><svg class="ico"><use href="#i-layers"/></svg><span>加入整合包</span></button>
+        </div>
+      </div>
+
+      <div class="split">
+        <div class="glass panel table-card">
+          <div class="table-wrap">
+            <table class="table" id="modsTable">
+              <thead>
+                <tr>
+                  <th class="cb"><input type="checkbox" id="checkAll" title="全选当前筛选"></th>
+                  <th data-sort="state" class="sortable">状态</th>
+                  <th data-sort="name" class="sortable">名称</th>
+                  <th data-sort="wid" class="sortable">工坊 ID</th>
+                  <th data-sort="source" class="sortable">来源</th>
+                  <th data-sort="loc" class="sortable">本地化</th>
+                  <th data-sort="subs" class="sortable">订阅</th>
+                  <th data-sort="tags" class="sortable">类型</th>
+                  <th data-sort="size" class="sortable num">大小</th>
+                </tr>
+              </thead>
+              <tbody id="modsBody"></tbody>
+            </table>
+          </div>
+          <div class="table-foot"><span id="modCount" class="sub"></span><span class="sub" id="undoHint"></span></div>
+        </div>
+        <aside class="glass panel detail" id="detail"></aside>
+      </div>
+    </section>
+
+    <!-- ======================= 整合包 ======================= -->
+    <section class="view hidden" id="viewPacks">
+      <div class="packs-layout">
+        <div class="glass panel pack-list-card">
+          <div class="panel-head">
+            <span class="panel-title">整合包</span>
+            <span class="sub num" id="packCount"></span>
+            <button class="icon-btn" id="btnPackNew" title="新建整合包"><svg class="ico"><use href="#i-plus"/></svg></button>
+          </div>
+          <div class="pack-tools">
+            <div class="search">
+              <svg class="ico"><use href="#i-search"/></svg>
+              <input id="packQ" type="search" placeholder="搜索整合包（名称 / 描述）" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="pack-tool-row">
+              <button class="pill drop" id="ddPackFilter" type="button"><span class="pk">状态</span><span class="pv">全部</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+              <button class="pill drop" id="ddPackSort" type="button"><span class="pk">排序</span><span class="pv">手动</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+            </div>
+          </div>
+          <div class="pack-bulk hidden" id="packBulkBar">
+            <span class="sub" id="packBulkCount"></span>
+            <button class="btn ghost" id="btnPackBulk">批量操作<svg class="ico chev"><use href="#i-chevron"/></svg></button>
+          </div>
+          <div class="pack-list" id="packList"></div>
+          <div class="hint sub">第一列「叠」勾选多个包 → 顶部「叠加启用」<br>列表顺序 = 同名模组生效顺序（可拖动排序）</div>
+        </div>
+
+        <div class="packs-main">
+          <div class="glass toolbar packs-toolbar">
+            <button class="btn primary" id="btnOverlayApply"><svg class="ico"><use href="#i-layers"/></svg><span>叠加启用</span></button>
+            <button class="btn" id="btnPackSwitch"><svg class="ico"><use href="#i-toggle"/></svg><span>切换</span></button>
+            <button class="btn" id="btnPackEdit"><svg class="ico"><use href="#i-edit"/></svg><span>编辑</span></button>
+            <button class="btn" id="btnPackRepair"><span>修复</span></button>
+            <button class="btn" id="btnPackDelete"><svg class="ico"><use href="#i-trash"/></svg><span>删除</span></button>
+            <span class="vsep"></span>
+            <button class="btn ghost" id="btnPackFromEnabled"><span>从当前启用新建</span></button>
+            <button class="btn ghost" id="btnPackFromSelection"><span>从主列表选中新建</span></button>
+            <button class="btn ghost" id="btnPackArchive"><svg class="ico"><use href="#i-archive"/></svg><span>归档到文件夹</span></button>
+            <button class="btn ghost" id="btnPackFromFolder"><svg class="ico"><use href="#i-folder"/></svg><span>从文件夹载入</span></button>
+            <button class="btn ghost" id="btnPackImport"><svg class="ico"><use href="#i-import"/></svg><span>导入 JSON</span></button>
+            <button class="btn ghost" id="btnPackExport"><svg class="ico"><use href="#i-export"/></svg><span>导出 JSON</span></button>
+          </div>
+
+          <div class="glass panel pack-info">
+            <div class="pack-title-row">
+              <div class="pack-title" id="packTitle">选择一个整合包</div>
+              <div class="pack-status" id="packStatus"></div>
+            </div>
+            <div class="pack-desc" id="packDesc"></div>
+            <div class="pack-stats" id="packStats"></div>
+          </div>
+
+          <div class="glass toolbar pack-filterbar">
+            <div class="search">
+              <svg class="ico"><use href="#i-search"/></svg>
+              <input id="pq" type="search" placeholder="搜索包内模组：名称 / 文件名 / 工坊 ID / 作者" autocomplete="off" spellcheck="false">
+            </div>
+            <button class="pill drop" id="pdState" type="button"><span class="pk">状态</span><span class="pv">全部</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+            <button class="pill drop" id="pdSource" type="button"><span class="pk">来源</span><span class="pv">全部</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+            <button class="pill drop" id="pdLoc" type="button"><span class="pk">本地化</span><span class="pv">全部</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+            <button class="pill drop" id="pdSubs" type="button"><span class="pk">订阅</span><span class="pv">全部</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+          </div>
+
+          <div class="split">
+            <div class="glass panel table-card">
+              <div class="table-wrap">
+                <table class="table" id="packTable">
+                  <thead>
+                    <tr>
+                      <th data-sort="state" class="sortable">状态</th>
+                      <th data-sort="name" class="sortable">名称</th>
+                      <th data-sort="wid" class="sortable">工坊 ID</th>
+                      <th data-sort="source" class="sortable">来源</th>
+                      <th data-sort="loc" class="sortable">本地化</th>
+                      <th data-sort="subs" class="sortable">订阅</th>
+                      <th data-sort="tags" class="sortable">类型</th>
+                      <th data-sort="size" class="sortable num">大小</th>
+                    </tr>
+                  </thead>
+                  <tbody id="packMembers"></tbody>
+                </table>
+              </div>
+              <div class="table-foot"><span id="packCountText" class="sub"></span></div>
+            </div>
+            <aside class="glass panel detail" id="packMemberDetail"></aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= Steam 订阅 ======================= -->
+    <section class="view hidden" id="viewSubs">
+      <div class="glass toolbar">
+        <button class="pill drop" id="ddAccount" type="button"><span class="pk">账号</span><span class="pv" data-val="account">全部账号</span><svg class="ico chev"><use href="#i-chevron"/></svg></button>
+        <span class="sub" id="subsHint"></span>
+        <div class="toolbar-spacer"></div>
+        <div class="btn-row">
+          <button class="btn" id="btnFetchSubs"><svg class="ico"><use href="#i-download"/></svg><span>更新 Steam 信息</span></button>
+          <button class="btn" id="btnSubsRefresh"><svg class="ico"><use href="#i-refresh"/></svg><span>刷新</span></button>
+        </div>
+      </div>
+      <div class="split">
+        <div class="glass panel table-card">
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th class="num">工坊 ID</th><th>名称</th><th>本地状态</th>
+                  <th class="num">订阅时间</th><th>账号</th>
+                </tr>
+              </thead>
+              <tbody id="subsBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <aside class="glass panel detail" id="subDetail"></aside>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="loadOverlay" class="load-overlay" role="status" aria-live="polite" aria-hidden="true">
+  <div class="load-card">
+    <div class="load-spin" aria-hidden="true"></div>
+    <div class="load-text" id="loadText">正在加载中…</div>
+  </div>
+</div>
+<div id="toasts" aria-live="polite"></div>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.6A3.5 3.5 0 0 1 17 18z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol>
+  <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v10"/><path d="M8 9l4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V5"/><path d="M8 9l4-4 4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v10"/><path d="M8 9l4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/></symbol>
+  <symbol id="i-toggle" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="8" cy="12" r="2.5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="i-location" viewBox="0 0 24 24"><path d="M12 21s7-5.7 7-11a7 7 0 1 0-14 0c0 5.3 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+</svg>
+
+<script src="app.js"></script>
+</body>
+</html>
