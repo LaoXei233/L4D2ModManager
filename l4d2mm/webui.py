@@ -31,10 +31,10 @@ from .core import ModEntry
 APP_TITLE = "L4D2 模组管理器"
 
 
-def _l4d2_running() -> bool:
-    """Left 4 Dead 2（left4dead2.exe）是否正在运行。非 Windows 一律 False。"""
+def _l4d2_pids() -> list[int]:
+    """正在运行的 Left 4 Dead 2（left4dead2.exe）进程 PID 列表。非 Windows 返回空。"""
     if sys.platform != "win32":
-        return False
+        return []
     try:
         import ctypes
         from ctypes import wintypes
@@ -63,18 +63,53 @@ def _l4d2_running() -> bool:
         snap = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
         invalid = ctypes.c_void_p(-1).value
         if not snap or snap == invalid:
-            return False
+            return []
+        pids: list[int] = []
         try:
             entry = PROCESSENTRY32W()
             entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
             ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
             while ok:
                 if entry.szExeFile.lower() == "left4dead2.exe":
-                    return True
+                    pids.append(int(entry.th32ProcessID))
                 ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
-            return False
         finally:
             kernel32.CloseHandle(snap)
+        return pids
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _l4d2_running() -> bool:
+    """Left 4 Dead 2（left4dead2.exe）是否正在运行。"""
+    return bool(_l4d2_pids())
+
+
+def _kill_l4d2(timeout: float = 8.0) -> bool:
+    """结束 left4dead2.exe（文件被占用时自动关游戏用）。返回是否真的结束了。"""
+    if not _l4d2_pids():
+        return False
+    if sys.platform == "win32":
+        try:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(["taskkill", "/F", "/IM", "left4dead2.exe"],
+                           capture_output=True, timeout=15, creationflags=flags)
+        except Exception:  # noqa: BLE001
+            pass
+    import time
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if not _l4d2_pids():
+            return True
+        time.sleep(0.2)
+    return not _l4d2_pids()
+
+
+def _relaunch_l4d2() -> bool:
+    """改完文件后用 Steam 的链接重新启动 Left 4 Dead 2。"""
+    try:
+        os.startfile("steam://rungameid/550")  # type: ignore[attr-defined]
+        return True
     except Exception:  # noqa: BLE001
         return False
 
@@ -303,6 +338,23 @@ class Bridge:
             sync_changed = False
         touched = sync_changed or (self._addons_sig() != before_sig)
         return bool(touched and _l4d2_running())
+
+    def _retry_after_locked(self, retry):
+        """文件被 L4D2 占用（WinError 32/33）时：结束游戏 → 重来一次 → 重新启动游戏。
+
+        retry 是无参函数，重新调一次同一个操作。返回重试结果；结束游戏失败返回 None。
+        """
+        if not _kill_l4d2():
+            return None
+        self._rescan()
+        out = retry()
+        if _relaunch_l4d2():
+            tail = "（L4D2 开着占用文件：已自动关闭，改完后已重新启动游戏）"
+        else:
+            tail = "（L4D2 开着占用文件：已自动关闭，改完后重启游戏失败，请手动开）"
+        if isinstance(out, dict):
+            out["message"] = (out.get("message") or "") + tail
+        return out
 
     def _attach_api(self):
         for e in self._entries:
@@ -671,6 +723,10 @@ class Bridge:
                     msg = "未本地化的模组要先本地化"
                 return {"ok": True, "message": msg, "state": self._snapshot(), "changed": 0}
             results, undo = core.move_entries(plans, self._addons_dir)
+            if any(getattr(r, "locked", False) for r in results):
+                res = self._retry_after_locked(lambda: self.toggle(ids, mode, choices))
+                if res is not None:
+                    return res
             if undo:
                 self._undo_stack.append({"moves": undo, "copies": []})
             ok = [r for r in results if r.ok]
@@ -1483,10 +1539,19 @@ class Bridge:
             if mode == packs.MODE_OVERLAY:
                 plan = packs.plan_overlay([pack], self._entries, self._addons_dir,
                                           previous=self._overlay_previous())
-                return self._finish_overlay(plan, [pack.name], before_sig)
+                res = self._finish_overlay(plan, [pack.name], before_sig)
+                if res.get("locked"):
+                    out = self._retry_after_locked(lambda: self.pack_switch(name, mode, choices))
+                    if out is not None:
+                        return out
+                return res
             folder = packs.pack_folder_path(self._addons_dir, pack.name)
             plan = packs.plan_switch(pack, packs.MODE_EXCLUSIVE, self._entries, folder_dir=folder)
             results, copy_fail = self._apply_move_plan(plan)
+            if any(getattr(r, "locked", False) for r in results):
+                out = self._retry_after_locked(lambda: self.pack_switch(name, mode, choices))
+                if out is not None:
+                    return out
             fails = [r for r in results if not r.ok]
             self._pack_store.set_active(pack.name, packs.MODE_EXCLUSIVE)
             msg = (f"已切换到「{pack.name}」（独占）：启用 {plan.enable_count}、"
@@ -1554,10 +1619,17 @@ class Bridge:
                     self._pack_store.save()
             plan = packs.plan_overlay(plist, self._entries, self._addons_dir,
                                       previous=self._overlay_previous())
-            return self._finish_overlay(plan, [p.name for p in plist], before_sig)
+            res = self._finish_overlay(plan, [p.name for p in plist], before_sig)
+            if res.get("locked"):
+                out = self._retry_after_locked(lambda: self.overlay_apply(names, choices))
+                if out is not None:
+                    return out
+            return res
 
     def _finish_overlay(self, plan, names: list[str], before_sig: str = "") -> dict:
         results, copy_fail = self._apply_move_plan(plan)
+        if any(getattr(r, "locked", False) for r in results):
+            return {"ok": False, "locked": True}
         fails = [r for r in results if not r.ok]
         self._pack_store.set_active_many(names, packs.MODE_OVERLAY)
         msg = (f"已叠加 {len(names)} 个整合包：{' + '.join(names)}"

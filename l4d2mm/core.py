@@ -15,7 +15,7 @@ from typing import Optional
 from . import vpk
 
 APP_NAME = "L4D2 模组管理器"
-APP_VERSION = "1.9.5"
+APP_VERSION = "1.9.6"
 DISABLED_DIR_NAME = "disabled"
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp"}
 COVER_SUFFIXES = (".jpg", ".png", ".gif")
@@ -525,6 +525,14 @@ class MoveResult:
     entry: ModEntry
     ok: bool
     message: str = ""
+    locked: bool = False   # 文件被别的进程（L4D2）占着 → WinError 32/33
+
+
+def _is_lock_error(exc: BaseException) -> bool:
+    """是不是「文件被别的进程占用」类错误（Windows WinError 32/33）。"""
+    if getattr(exc, "winerror", None) in (32, 33):
+        return True
+    return isinstance(exc, PermissionError) and "另一个程序" in str(exc)
 
 
 def _check_target_state(entry: ModEntry, enable: bool, addons_dir: Path) -> Optional[str]:
@@ -611,7 +619,8 @@ def move_entries(
                     shutil.move(str(new), str(old))
                 except Exception:  # noqa: BLE001
                     pass
-            results.append(MoveResult(entry, False, f"移动失败：{exc}"))
+            results.append(MoveResult(entry, False, f"移动失败：{exc}",
+                                      locked=_is_lock_error(exc)))
     return results, undo
 
 
@@ -699,7 +708,8 @@ def localize_entries(
                         target.unlink()
                 except OSError:
                     pass
-            results.append(MoveResult(entry, False, f"本地化失败：{exc}"))
+            results.append(MoveResult(entry, False, f"本地化失败：{exc}",
+                                      locked=_is_lock_error(exc)))
     return results, undo_moves, undo_copies
 
 
