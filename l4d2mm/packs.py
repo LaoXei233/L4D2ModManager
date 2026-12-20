@@ -414,13 +414,17 @@ def plan_switch(
 
     if mode == MODE_EXCLUSIVE:
         for n in sorted(enabled_names - desired):
-            if n in disabled_names:
-                # 同名文件已同时存在于 disabled，移动会冲突——留给用户手动处理
-                plan.conflicts.append(n)
-                continue
             entry = next((e for e in by_name[n] if e.enabled), None)
-            if entry is not None:
-                plan.plans.append((entry, False))
+            if entry is None:
+                continue
+            if n in disabled_names:
+                # disabled 里也有同名文件：大小不一样肯定不是同一份 → 冲突不动；
+                # 大小一样则交给 move_entries 比 md5，内容一致就允许禁用（覆盖那份）
+                dup = next((e for e in by_name[n] if not e.enabled), None)
+                if dup is None or dup.size != entry.size:
+                    plan.conflicts.append(n)
+                    continue
+            plan.plans.append((entry, False))
     return plan
 
 
@@ -506,12 +510,16 @@ def plan_overlay(
     for k in sorted(old_members - set(claimed)):
         if k not in by_name or k not in enabled_names:
             continue
-        if k in disabled_names:
-            plan.conflicts.append(k)
-            continue
         entry = next((e for e in by_name[k] if e.enabled), None)
-        if entry is not None:
-            plan.plans.append((entry, False))
+        if entry is None:
+            continue
+        if k in disabled_names:
+            # 同 disabled 里的同名副本：大小一样才可能是同内容，交给 move_entries 比 md5
+            dup = next((e for e in by_name[k] if not e.enabled), None)
+            if dup is None or dup.size != entry.size:
+                plan.conflicts.append(k)
+                continue
+        plan.plans.append((entry, False))
     return plan
 
 

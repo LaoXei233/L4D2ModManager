@@ -16,8 +16,8 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + ((" :: " + str(detail)) if detail else ""))
 
 
-def E(name, enabled, location="enabled"):
-    return ModEntry(path=Path("X:/fake") / location / name, enabled=enabled, size=1,
+def E(name, enabled, location="enabled", size=1):
+    return ModEntry(path=Path("X:/fake") / location / name, enabled=enabled, size=size,
                     filename=name, stem=Path(name).stem, location=location)
 
 
@@ -69,14 +69,20 @@ p5 = packs.plan_overlay([gun], after_p1, previous=[owner, gun])
 check("no disable for covered shared member",
       all(e.filename != "d.vpk" for e, _on in p5.plans))
 
-# ---- disabling a dropped member blocked by disabled duplicate -> conflict
+# ---- disabling a dropped member with disabled duplicate: same size -> planned; diff size -> conflict
 dup_entries = [E("a.vpk", True), E("c.vpk", True), E("c.vpk", False, "disabled"),
                E("b.vpk", True), E("d.vpk", False)]
 p6 = packs.plan_overlay([], dup_entries, previous=[owner])
-check("conflict reported", p6.conflicts == ["c.vpk"], p6.conflicts)
-check("conflict not planned", all(e.filename != "c.vpk" for e, _on in p6.plans),
-      [(e.filename, on) for e, on in p6.plans])
-check("empty selection disables previous", p6.disable_count == 0)
+check("same-size dup planned for disable", p6.conflicts == [] and
+      any(e.filename == "c.vpk" and not on for e, on in p6.plans),
+      (p6.conflicts, [(e.filename, on) for e, on in p6.plans]))
+check("empty selection disables previous", p6.disable_count == 1, p6.disable_count)
+dup_big = [E("a.vpk", True), E("c.vpk", True), E("c.vpk", False, "disabled", size=99),
+           E("b.vpk", True)]
+p6b = packs.plan_overlay([], dup_big, previous=[owner])
+check("diff-size dup conflict reported", p6b.conflicts == ["c.vpk"], p6b.conflicts)
+check("diff-size dup not planned", all(e.filename != "c.vpk" for e, _on in p6b.plans),
+      [(e.filename, on) for e, on in p6b.plans])
 
 # ---- unlocalized and missing members
 w = E("w.vpk", False, "workshop")

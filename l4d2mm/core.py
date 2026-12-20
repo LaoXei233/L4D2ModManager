@@ -15,7 +15,7 @@ from typing import Optional
 from . import vpk
 
 APP_NAME = "L4D2 模组管理器"
-APP_VERSION = "1.9.4"
+APP_VERSION = "1.9.5"
 DISABLED_DIR_NAME = "disabled"
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp"}
 COVER_SUFFIXES = (".jpg", ".png", ".gif")
@@ -539,12 +539,31 @@ def _check_target_state(entry: ModEntry, enable: bool, addons_dir: Path) -> Opti
     return None
 
 
+def _same_file_content(a: Path, b: Path) -> bool:
+    """两个文件是否同一份内容（先比大小，再比 md5）。"""
+    try:
+        sa = a.stat()
+        sb = b.stat()
+    except OSError:
+        return False
+    if sa.st_size != sb.st_size:
+        return False
+    if sa.st_size == 0:
+        return True
+    try:
+        return file_md5(a) == file_md5(b)
+    except OSError:
+        return False
+
+
 def move_entries(
     plans: list[tuple[ModEntry, bool]], addons_dir: Path
 ) -> tuple[list[MoveResult], list[tuple[Path, Path]]]:
     """Move (vpk + covers) for each (entry, target_enabled) plan.
 
     Returns per-entry results and an undo operation = list of (old, new) moves.
+    目标位置已有同名文件时：内容一样（同大小同 md5）就直接覆盖过去，算成功；
+    内容不一样才算冲突。
     """
     addons_dir = Path(addons_dir)
     results: list[MoveResult] = []
@@ -564,7 +583,11 @@ def move_entries(
                     files.append(img)
             except OSError:
                 continue
-        conflicts = [f.name for f in files if (dst_dir / f.name).exists()]
+        conflicts = []
+        for f in files:
+            t = dst_dir / f.name
+            if t.exists() and not (t.is_file() and _same_file_content(f, t)):
+                conflicts.append(f.name)
         if conflicts:
             results.append(
                 MoveResult(entry, False, "目标位置已存在：" + "、".join(conflicts))
@@ -575,7 +598,10 @@ def move_entries(
             dst_dir.mkdir(parents=True, exist_ok=True)
             for f in files:
                 target = dst_dir / f.name
-                shutil.move(str(f), str(target))
+                if target.exists():
+                    os.replace(str(f), str(target))   # 同名同内容：直接替换
+                else:
+                    shutil.move(str(f), str(target))
                 done.append((f, target))
             undo.extend(done)
             results.append(MoveResult(entry, True, ""))

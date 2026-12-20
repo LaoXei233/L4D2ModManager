@@ -15,8 +15,8 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + ((" :: " + str(detail)) if detail else ""))
 
 
-def E(name, enabled):
-    return ModEntry(path=Path("X:/fake") / name, enabled=enabled, size=100,
+def E(name, enabled, size=100):
+    return ModEntry(path=Path("X:/fake") / name, enabled=enabled, size=size,
                     filename=name, stem=Path(name).stem)
 
 
@@ -108,16 +108,23 @@ check("exclusive only disables non-members", [(e.filename, on) for e, on in ex2.
       == [("c.vpk", False)], [(e.filename, on) for e, on in ex2.plans])
 check("enabled member not re-enable", all(e.filename != "a.vpk" for e, _o in ex2.plans))
 
-# duplicate in enabled+disabled -> conflict for exclusive disable
+# duplicate in enabled+disabled: same size -> planned (move_entries compares md5); diff size -> conflict
 dup_entries = [E("a.vpk", True), E("b.vpk", False), E("b.vpk", False)]
 dup = packs.plan_switch(packs.Pack(name="D", members=["a.vpk"]), "exclusive", dup_entries)
 # b appears twice in disabled only -> enabled_names - desired = {} (b not enabled) => no conflict
 check("dup disabled only no conflict", dup.conflicts == [], dup.conflicts)
 dup2_entries = [E("a.vpk", False), E("b.vpk", True), E("b.vpk", False)]
 dup2 = packs.plan_switch(packs.Pack(name="D", members=["a.vpk"]), "exclusive", dup2_entries)
-check("dup enabled+disabled conflict", dup2.conflicts == ["b.vpk"], dup2.conflicts)
-check("dup conflict not planned", all(not (e.filename == "b.vpk" and not on) for e, on in dup2.plans),
+check("dup same-size planned", dup2.conflicts == [], dup2.conflicts)
+check("dup same-size disable planned",
+      any(e.filename == "b.vpk" and not on for e, on in dup2.plans),
       [(e.filename, on) for e, on in dup2.plans])
+dup3_entries = [E("a.vpk", False), E("b.vpk", True), E("b.vpk", False, size=999)]
+dup3 = packs.plan_switch(packs.Pack(name="D", members=["a.vpk"]), "exclusive", dup3_entries)
+check("dup diff-size conflict", dup3.conflicts == ["b.vpk"], dup3.conflicts)
+check("dup conflict not planned",
+      all(not (e.filename == "b.vpk" and not on) for e, on in dup3.plans),
+      [(e.filename, on) for e, on in dup3.plans])
 
 # ---- drift
 d = packs.drift_info(pack, "exclusive", entries)
