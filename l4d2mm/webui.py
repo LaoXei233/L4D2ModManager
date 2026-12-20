@@ -339,15 +339,25 @@ class Bridge:
         touched = sync_changed or (self._addons_sig() != before_sig)
         return bool(touched and _l4d2_running())
 
-    def _retry_after_locked(self, retry):
+    def _retry_after_locked(self, retry, undo_base: int = 0):
         """文件被 L4D2 占用（WinError 32/33）时：结束游戏 → 重来一次 → 重新启动游戏。
 
-        retry 是无参函数，重新调一次同一个操作。返回重试结果；结束游戏失败返回 None。
+        retry 是无参函数，重新调一次同一个操作；undo_base 是操作开始前的撤销栈长度，
+        用来把「第一次成功的部分 + 重试这次」合并成一步撤销。结束游戏失败返回 None。
         """
         if not _kill_l4d2():
             return None
         self._rescan()
         out = retry()
+        extra = len(self._undo_stack) - undo_base
+        if extra >= 2:
+            moves: list = []
+            copies: list = []
+            for op in self._undo_stack[undo_base:]:
+                moves.extend(op.get("moves") or [])
+                copies.extend(op.get("copies") or [])
+            del self._undo_stack[undo_base:]
+            self._undo_stack.append({"moves": moves, "copies": copies})
         if _relaunch_l4d2():
             tail = "（L4D2 开着占用文件：已自动关闭，改完后已重新启动游戏）"
         else:
@@ -692,6 +702,7 @@ class Bridge:
     def toggle(self, ids: list, mode: str = "toggle", choices=None) -> dict:
         with self._lock:
             before_sig = self._addons_sig()
+            undo_base = len(self._undo_stack)
             if not self._addons_dir:
                 return {"ok": False, "message": "未检测到游戏目录"}
             sel_ids = {str(i) for i in (ids or [])}
@@ -723,12 +734,12 @@ class Bridge:
                     msg = "未本地化的模组要先本地化"
                 return {"ok": True, "message": msg, "state": self._snapshot(), "changed": 0}
             results, undo = core.move_entries(plans, self._addons_dir)
-            if any(getattr(r, "locked", False) for r in results):
-                res = self._retry_after_locked(lambda: self.toggle(ids, mode, choices))
-                if res is not None:
-                    return res
             if undo:
                 self._undo_stack.append({"moves": undo, "copies": []})
+            if any(getattr(r, "locked", False) for r in results):
+                res = self._retry_after_locked(lambda: self.toggle(ids, mode, choices), undo_base)
+                if res is not None:
+                    return res
             ok = [r for r in results if r.ok]
             fails = [r for r in results if not r.ok]
             msg = f"已更新 {len(ok)} 个模组" if not fails else (
@@ -1517,6 +1528,7 @@ class Bridge:
     def pack_switch(self, name: str, mode: str, choices=None) -> dict:
         with self._lock:
             before_sig = self._addons_sig()
+            undo_base = len(self._undo_stack)
             pack = self._pack_store.get(name)
             if pack is None:
                 return {"ok": False, "message": "整合包不存在", "state": self._snapshot()}
@@ -1541,7 +1553,7 @@ class Bridge:
                                           previous=self._overlay_previous())
                 res = self._finish_overlay(plan, [pack.name], before_sig)
                 if res.get("locked"):
-                    out = self._retry_after_locked(lambda: self.pack_switch(name, mode, choices))
+                    out = self._retry_after_locked(lambda: self.pack_switch(name, mode, choices), undo_base)
                     if out is not None:
                         return out
                 return res
@@ -1549,7 +1561,7 @@ class Bridge:
             plan = packs.plan_switch(pack, packs.MODE_EXCLUSIVE, self._entries, folder_dir=folder)
             results, copy_fail = self._apply_move_plan(plan)
             if any(getattr(r, "locked", False) for r in results):
-                out = self._retry_after_locked(lambda: self.pack_switch(name, mode, choices))
+                out = self._retry_after_locked(lambda: self.pack_switch(name, mode, choices), undo_base)
                 if out is not None:
                     return out
             fails = [r for r in results if not r.ok]
@@ -1591,6 +1603,7 @@ class Bridge:
     def overlay_apply(self, names: list, choices=None) -> dict:
         with self._lock:
             before_sig = self._addons_sig()
+            undo_base = len(self._undo_stack)
             plist = []
             for n in names or []:
                 p = self._pack_store.get(n)
@@ -1621,7 +1634,7 @@ class Bridge:
                                       previous=self._overlay_previous())
             res = self._finish_overlay(plan, [p.name for p in plist], before_sig)
             if res.get("locked"):
-                out = self._retry_after_locked(lambda: self.overlay_apply(names, choices))
+                out = self._retry_after_locked(lambda: self.overlay_apply(names, choices), undo_base)
                 if out is not None:
                     return out
             return res
@@ -1629,7 +1642,10 @@ class Bridge:
     def _finish_overlay(self, plan, names: list[str], before_sig: str = "") -> dict:
         results, copy_fail = self._apply_move_plan(plan)
         if any(getattr(r, "locked", False) for r in results):
-            return {"ok": False, "locked": True}
+            self._rescan()
+            return {"ok": False, "locked": True,
+                    "message": "移动失败：文件被 L4D2 占用，自动关闭游戏也没成功，请先手动退出 L4D2 再试",
+                    "state": self._snapshot()}
         fails = [r for r in results if not r.ok]
         self._pack_store.set_active_many(names, packs.MODE_OVERLAY)
         msg = (f"已叠加 {len(names)} 个整合包：{' + '.join(names)}"

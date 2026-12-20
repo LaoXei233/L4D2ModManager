@@ -90,6 +90,34 @@ addons3.mkdir(parents=True)
 res4 = core.sync_addonlist(addons3)
 check("空目录不建空花名册", res4.get("changed") is False and not (addons3.parent / "addonlist.txt").exists(), res4)
 
+# addonlist 存在但是空文件 → 要补出完整的 "AddonList" { ... } 结构
+root4 = tmp / "EmptyFile"
+addons4 = root4 / "left4dead2" / "addons"
+addons4.mkdir(parents=True)
+(addons4 / "y.vpk").write_bytes(b"y")
+(addons4.parent / "addonlist.txt").write_bytes(b"")
+res5 = core.sync_addonlist(addons4)
+txt4 = (addons4.parent / "addonlist.txt").read_text(encoding="gb18030")
+check("空文件补完整结构（AddonList + 花括号 + y.vpk）",
+      '"AddonList"' in txt4 and "{" in txt4 and "}" in txt4 and '"y.vpk"' in txt4, txt4)
+
+# 被截断（有 a.vpk 条目、没有右花括号）→ 已有条目和带路径条目都不能丢
+root5 = tmp / "Truncated"
+addons5 = root5 / "left4dead2" / "addons"
+addons5.mkdir(parents=True)
+(addons5 / "a.vpk").write_bytes(b"a")
+(addons5 / "b.vpk").write_bytes(b"b")
+(root5 / "left4dead2" / "addonlist.txt").write_bytes(
+    '"AddonList"\n{\n\t"a.vpk"\t\t"1"\n\t"workshop\\123.vpk"\t\t"1"\n'.encode("gb18030"))
+res6 = core.sync_addonlist(addons5)
+txt5 = (root5 / "left4dead2" / "addonlist.txt").read_text(encoding="gb18030")
+check("截断文件：原有 a.vpk 条目保留", '"a.vpk"' in txt5, txt5)
+check("截断文件：带路径条目保留", '"workshop\\123.vpk"' in txt5, txt5)
+check("截断文件：缺的 b.vpk 补上", '"b.vpk"' in txt5, txt5)
+check("截断文件：补上收尾花括号", txt5.rstrip().endswith("}"), txt5)
+res7 = core.sync_addonlist(addons5)
+check("截断文件：修好后再次同步幂等", res7.get("changed") is False, res7)
+
 # ------------------------------------------------- Bridge: 设置 + gameHint
 REAL = Path(os.environ.get("L4D2_ADDONS_DIR",
                            r"D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\addons"))

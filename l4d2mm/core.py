@@ -15,7 +15,7 @@ from typing import Optional
 from . import vpk
 
 APP_NAME = "L4D2 模组管理器"
-APP_VERSION = "1.9.6"
+APP_VERSION = "1.9.7"
 DISABLED_DIR_NAME = "disabled"
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp"}
 COVER_SUFFIXES = (".jpg", ".png", ".gif")
@@ -365,12 +365,24 @@ def sync_addonlist(addons_dir: Path) -> dict:
     missing = [root[k] for k in sorted(root) if k not in seen]
     if missing:
         add_lines = [f'\t"{name}"\t\t"1"' for name in missing]
+        close = None
         for i in range(len(out) - 1, -1, -1):
             if out[i].strip() == "}":
-                out[i:i] = add_lines
+                close = i
                 break
-        else:
+        if close is None:
+            # 没有收尾的 }（空文件 / 被截断）：保留已有条目（含 workshop 路径条目，
+            # 以及见到的根 VPK 行），把缺的外壳补齐后再追加，别写出残缺文件
+            header_idx = next((i for i, ln in enumerate(out)
+                               if ln.strip().lower() == '"addonlist"'), None)
+            if header_idx is None:
+                out[0:0] = ['"AddonList"', '{']
+            elif not any(ln.strip() == "{" for ln in out):
+                out.insert(header_idx + 1, '{')
             out.extend(add_lines)
+            out.append('}')
+        else:
+            out[close:close] = add_lines
         result["added"] = missing
 
     if not (result["added"] or result["removed"] or result["enabled"]):

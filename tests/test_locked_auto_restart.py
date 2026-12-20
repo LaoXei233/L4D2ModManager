@@ -153,6 +153,82 @@ check("关不掉游戏时：a.vpk 还在根里", (addons3 / "a.vpk").is_file())
 if state["handle"] is not None:
     unlock_file(state["handle"])
     state["handle"] = None
+webui._kill_l4d2 = fake_kill   # 恢复假杀
+
+# ------------------------------------------------ 4) 部分成功 + 被锁：撤销要合成一步
+root4, addons4 = make_fixture("l4d2bh_lock_mix_")
+shutil.copy2(SRC_B, addons4 / "b.vpk")                # 已启用、包外 → 要禁用（将被锁）
+shutil.copy2(SRC_A, addons4 / "disabled" / "a.vpk")   # 已禁用、包成员 → 要启用（先成功）
+inst4 = steam.GameInstall(root=root4, addons=addons4)
+b4 = Bridge()
+b4._set_game(inst4, save=False)
+b4.settings_set({"onboardingDone": True, "addonlistSync": False})
+b4.pack_save({"name": "P", "description": "", "members": ["a.vpk"], "oldName": None})
+state["killed"] = 0
+state["launch"] = 0
+state["handle"] = lock_file(addons4 / "b.vpk")
+r4 = b4.pack_switch("P", "exclusive", None)
+check("mixed: 重试后切换成功", r4.get("ok") is True and "自动关闭" in (r4.get("message") or ""), r4.get("message"))
+check("mixed: a 启用 b 禁用",
+      (addons4 / "a.vpk").is_file() and not (addons4 / "b.vpk").exists())
+check("mixed: 撤销栈合成一步", len(b4._undo_stack) == 1, len(b4._undo_stack))
+b4.undo()
+check("mixed: 一次撤销全还原",
+      (addons4 / "disabled" / "a.vpk").is_file() and (addons4 / "b.vpk").is_file()
+      and not (addons4 / "a.vpk").exists())
+
+# ------------------------------------------------ 5) overlay 路径：关不掉游戏也要有提示和 state
+root5, addons5 = make_fixture("l4d2bh_lock_ov_")
+shutil.copy2(SRC_A, addons5 / "a.vpk")
+shutil.copy2(SRC_B, addons5 / "b.vpk")
+inst5 = steam.GameInstall(root=root5, addons=addons5)
+b5 = Bridge()
+b5._set_game(inst5, save=False)
+b5.settings_set({"onboardingDone": True, "addonlistSync": False})
+b5.pack_save({"name": "P1", "description": "", "members": ["a.vpk", "b.vpk"], "oldName": None})
+b5.pack_save({"name": "P2", "description": "", "members": ["a.vpk"], "oldName": None})
+b5.overlay_apply(["P1"])
+state["handle"] = lock_file(addons5 / "b.vpk")
+webui._kill_l4d2 = lambda timeout=8.0: False
+r5 = b5.pack_switch("P2", "overlay")
+check("overlay kill 失败：有 message", bool(r5.get("message")) and "L4D2" in (r5.get("message") or ""),
+      r5.get("message"))
+check("overlay kill 失败：有 state", "state" in r5)
+
+# ------------------------------------------------ 6) toggle 混合（先成功一个、另一个被锁）：撤销记录不能丢
+if state["handle"] is not None:
+    unlock_file(state["handle"])
+    state["handle"] = None
+webui._kill_l4d2 = fake_kill
+root6, addons6 = make_fixture("l4d2bh_lock_tgmix_")
+shutil.copy2(SRC_A, addons6 / "disabled" / "a.vpk")    # 已禁用 → 启用（先成功）
+shutil.copy2(SRC_B, addons6 / "b.vpk")                 # 已启用 → 禁用（被锁）
+inst6 = steam.GameInstall(root=root6, addons=addons6)
+b6 = Bridge()
+b6._set_game(inst6, save=False)
+b6.settings_set({"onboardingDone": True, "addonlistSync": False})
+st6 = b6.bootstrap()["state"]
+id_a6 = next(e["id"] for e in st6["entries"] if e["filename"].lower() == "a.vpk")
+id_b6 = next(e["id"] for e in st6["entries"] if e["filename"].lower() == "b.vpk")
+state["killed"] = 0
+state["launch"] = 0
+state["handle"] = lock_file(addons6 / "b.vpk")
+r6 = b6.toggle([id_a6, id_b6], "toggle")
+check("toggle mixed: 重试后成功", r6.get("ok") is True and "自动关闭" in (r6.get("message") or ""),
+      r6.get("message"))
+check("toggle mixed: 关游戏一次、重启一次", state["killed"] == 1 and state["launch"] == 1,
+      (state["killed"], state["launch"]))
+check("toggle mixed: a 启用 b 禁用",
+      (addons6 / "a.vpk").is_file() and (addons6 / "disabled" / "b.vpk").is_file()
+      and not (addons6 / "b.vpk").exists())
+check("toggle mixed: 撤销栈合成一步", len(b6._undo_stack) == 1, len(b6._undo_stack))
+b6.undo()
+check("toggle mixed: 一次撤销全还原",
+      (addons6 / "disabled" / "a.vpk").is_file() and (addons6 / "b.vpk").is_file()
+      and not (addons6 / "a.vpk").exists())
+if state["handle"] is not None:
+    unlock_file(state["handle"])
+    state["handle"] = None
 
 print("\nFAILS:", fails)
 sys.exit(1 if fails else 0)
