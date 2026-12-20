@@ -246,7 +246,22 @@ function absorb(r) {
     renderAll();
   }
   if (r.message) toast(r.message, r.ok === false ? 'error' : 'ok');
+  if (r.gameHint) showGameHint();
   return r;
+}
+
+/* 游戏联动（1.9.4）：操作真的改到游戏会读的文件 + L4D2 正在运行时，提示回游戏刷一次 */
+let gameHintOpen = false;
+function showGameHint() {
+  if (gameHintOpen) return;
+  gameHintOpen = true;
+  openDialog({
+    title: '游戏正在运行',
+    html: `<div>模组已经改好了。</div>
+      <div style="margin-top:6px">要生效：回游戏 → 打开「<b>附加组件</b>」→ 点一下「<b>返回（Back）</b>」→ 直接开局。</div>
+      <div class="sub" style="margin-top:8px">已同步 addonlist.txt，打开菜单就能看到新模组。</div>`,
+    buttons: [{ label: '知道了', value: 'ok', kind: 'primary' }],
+  }).then(() => { gameHintOpen = false; });
 }
 
 function pruneState() {
@@ -2057,6 +2072,11 @@ function openSettings() {
         <span><span class="rl">记住每个整合包的选择</span><br>
         <span class="rd">关（默认）= 每次碰到版本冲突都问；开 = 每个包各记「本地版 / 工坊版」</span></span></label>
     </div>
+    <div class="field"><label>游戏联动</label>
+      <label class="radio"><input type="checkbox" id="setAddonlistSync" ${s.addonlistSync ? 'checked' : ''}>
+        <span><span class="rl">游戏运行时自动同步花名册并提示</span><br>
+        <span class="rd">改完模组同步写 addonlist.txt（游戏的花名册）；L4D2 在运行时弹窗提示回游戏刷新</span></span></label>
+    </div>
     <div class="field"><label>背景图片</label>
       <div class="btn-row">
         <button class="btn ghost" id="bgPick">选择图片…</button>
@@ -2095,6 +2115,11 @@ function openSettings() {
       if (cr) cr.addEventListener('change', async () => {
         S.settings.conflictRemember = cr.checked;
         await saveSettings({ conflictRemember: cr.checked });
+      });
+      const als = el.querySelector('#setAddonlistSync');
+      if (als) als.addEventListener('change', async () => {
+        S.settings.addonlistSync = als.checked;
+        await saveSettings({ addonlistSync: als.checked });
       });
       el.querySelectorAll('input[name=setTheme]').forEach((r) => r.addEventListener('change', async () => {
         S.settings.theme = r.value; applySettings(S.settings); await saveSettings({ theme: r.value });

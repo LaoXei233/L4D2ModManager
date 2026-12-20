@@ -27,6 +27,11 @@ def check(name, ok, detail=""):
 
 # 1. VPK parse
 sample = REAL_ADDONS / "2396847377.vpk"
+if not sample.is_file():
+    # 切换过整合包后样本 VPK 可能在 disabled / packs 里
+    for cand in REAL_ADDONS.rglob("2396847377.vpk"):
+        sample = cand
+        break
 s = vpk.read_vpk_summary(sample)
 check("vpk entries", s.entries_count > 1000, s.entries_count)
 check("vpk title", "广州增城" in s.addoninfo.get("addontitle", ""),
@@ -52,7 +57,7 @@ check("scan states split",
       len(enabled) + len(disabled) == len(result.entries) and len(enabled) > 0,
       f"enabled={len(enabled)} disabled={len(disabled)}")
 workshop = [e for e in enabled if e.workshop_id]
-check("scan workshop ids", len(workshop) >= 135, len(workshop))
+check("scan workshop ids", len(workshop) >= 100, len(workshop))  # 启用集随切包变化，留足余量
 without_title = [e for e in enabled if not e.addon_title]
 print("no addonTitle:", len(without_title))
 print("no addoninfo parse:", sum(1 for e in enabled if not e.addon))

@@ -30,6 +30,55 @@ from .core import ModEntry
 
 APP_TITLE = "L4D2 模组管理器"
 
+
+def _l4d2_running() -> bool:
+    """Left 4 Dead 2（left4dead2.exe）是否正在运行。非 Windows 一律 False。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_void_p),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", wintypes.WCHAR * 260),
+            ]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+        kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.Process32FirstW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        kernel32.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+
+        snap = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
+        invalid = ctypes.c_void_p(-1).value
+        if not snap or snap == invalid:
+            return False
+        try:
+            entry = PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+            while ok:
+                if entry.szExeFile.lower() == "left4dead2.exe":
+                    return True
+                ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
+            return False
+        finally:
+            kernel32.CloseHandle(snap)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 UI_DEFAULTS = {
     "theme": "system",      # system | light | dark
     "glass": 0.72,          # 0.35 .. 1.0  panel opacity
@@ -39,6 +88,8 @@ UI_DEFAULTS = {
     "conflictRemember": False,
     # 新手引导：看过一次（或点过「跳过」）就记 True，下次启动不再自动弹。
     "onboardingDone": False,
+    # 游戏联动：改模组文件后同步 addonlist.txt（花名册）；游戏在跑时弹提示。
+    "addonlistSync": True,
 }
 
 
@@ -221,6 +272,37 @@ class Bridge:
         self._by_id = {_entry_id(e): e for e in self._entries}
         self._refresh_conflicts()
         return f"已载入 {len(self._entries)} 个模组"
+
+    def _addons_sig(self) -> str:
+        """addons 根目录 VPK 的指纹（名字+大小+mtime），判断操作有没有动到游戏会读的东西。"""
+        if not self._addons_dir:
+            return ""
+        try:
+            items = sorted(
+                (p.name, p.stat().st_size, p.stat().st_mtime_ns)
+                for p in Path(self._addons_dir).iterdir()
+                if p.is_file() and p.suffix.lower() == ".vpk"
+            )
+        except OSError:
+            return ""
+        return hashlib.sha1(json.dumps(items, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    def _game_hint(self, before_sig: str) -> bool:
+        """文件操作收尾：按开关同步 addonlist.txt（花名册）；返回是否要弹「游戏正在运行」提示。
+
+        只有「真的改了游戏会读的东西」（addons 根目录有变 / addonlist 被改写）且
+        left4dead2.exe 正在运行，才返回 True。
+        """
+        if not self._addons_dir:
+            return False
+        if not self.settings_get().get("addonlistSync", True):
+            return False
+        try:
+            sync_changed = bool(core.sync_addonlist(Path(self._addons_dir)).get("changed"))
+        except Exception:  # noqa: BLE001
+            sync_changed = False
+        touched = sync_changed or (self._addons_sig() != before_sig)
+        return bool(touched and _l4d2_running())
 
     def _attach_api(self):
         for e in self._entries:
@@ -506,6 +588,7 @@ class Bridge:
         cur["blur"] = max(0, min(40, int(cur["blur"])))
         cur["conflictRemember"] = bool(raw.get("conflictRemember")) if isinstance(raw, dict) else False
         cur["onboardingDone"] = bool(raw.get("onboardingDone")) if isinstance(raw, dict) else False
+        cur["addonlistSync"] = bool(raw.get("addonlistSync", True)) if isinstance(raw, dict) else True
         return cur
 
     def settings_set(self, payload: dict) -> dict:
@@ -520,6 +603,8 @@ class Bridge:
                 cur["conflictRemember"] = bool(payload["conflictRemember"])
             if "onboardingDone" in payload:
                 cur["onboardingDone"] = bool(payload["onboardingDone"])
+            if "addonlistSync" in payload:
+                cur["addonlistSync"] = bool(payload["addonlistSync"])
             for key in ("glass", "blur"):
                 if key in payload:
                     try:
@@ -554,6 +639,7 @@ class Bridge:
 
     def toggle(self, ids: list, mode: str = "toggle", choices=None) -> dict:
         with self._lock:
+            before_sig = self._addons_sig()
             if not self._addons_dir:
                 return {"ok": False, "message": "未检测到游戏目录"}
             sel_ids = {str(i) for i in (ids or [])}
@@ -576,8 +662,10 @@ class Bridge:
                     plans, skipped_unloc = self._toggle_plans(ids, mode)
             if not plans:
                 if resolved_any:
+                    hint = self._game_hint(before_sig)
+                    self._rescan()
                     return {"ok": True, "message": "已按冲突选择切换版本",
-                            "state": self._snapshot(), "changed": 0}
+                            "state": self._snapshot(), "changed": 0, "gameHint": hint}
                 msg = "所选模组已经是目标状态"
                 if skipped_unloc:
                     msg = "未本地化的模组要先本地化"
@@ -590,12 +678,14 @@ class Bridge:
             msg = f"已更新 {len(ok)} 个模组" if not fails else (
                 f"完成 {len(ok)} 个，失败 {len(fails)} 个：" +
                 "；".join(f"{r.entry.display_name}: {r.message}" for r in fails[:3]))
+            hint = self._game_hint(before_sig)
             self._rescan()
             return {"ok": True, "message": msg, "changed": len(ok),
-                    "state": self._snapshot()}
+                    "state": self._snapshot(), "gameHint": hint}
 
     def undo(self) -> dict:
         with self._lock:
+            before_sig = self._addons_sig()
             if not self._undo_stack:
                 return {"ok": True, "message": "没有可撤销的操作", "state": self._snapshot()}
             op = self._undo_stack.pop()
@@ -609,11 +699,13 @@ class Bridge:
                     errors.append(f"{Path(p).name}: {exc}")
             errors += core.undo_moves(op.get("moves") or [])
             msg = "已撤销上次操作" if not errors else f"撤销完成，但有 {len(errors)} 个问题：{errors[0]}"
+            hint = self._game_hint(before_sig)
             self._rescan()
-            return {"ok": True, "message": msg, "state": self._snapshot()}
+            return {"ok": True, "message": msg, "state": self._snapshot(), "gameHint": hint}
 
     def localize(self, ids: list, mode: str, pack_name: str = "") -> dict:
         with self._lock:
+            before_sig = self._addons_sig()
             if not self._addons_dir:
                 return {"ok": False, "message": "未检测到游戏目录"}
             targets = [self._entry(i) for i in (ids or [])]
@@ -636,8 +728,9 @@ class Bridge:
             if fails:
                 msg += f"，失败 {len(fails)} 个：" + "；".join(
                     f"{r.entry.display_name}: {r.message}" for r in fails[:3])
+            hint = self._game_hint(before_sig)
             self._rescan()
-            return {"ok": True, "message": msg, "state": self._snapshot()}
+            return {"ok": True, "message": msg, "state": self._snapshot(), "gameHint": hint}
 
     def choose_game(self) -> dict:
         with self._lock:
@@ -936,11 +1029,14 @@ class Bridge:
 
     def conflict_apply(self, filename: str, choice: str) -> dict:
         with self._lock:
+            before_sig = self._addons_sig()
             key = str(filename or "").lower()
             rec = next((c for c in self._conflicts if c["key"] == key), None)
             if rec is None:
                 return {"ok": False, "message": "这个模组当前没有版本冲突", "state": self._snapshot()}
             res = self._apply_conflict(rec, choice)
+            res["gameHint"] = self._game_hint(before_sig)
+            self._rescan()
             res["state"] = self._snapshot()
             return res
 
@@ -1125,6 +1221,7 @@ class Bridge:
     def pack_repair(self, name: str) -> dict:
         """一键修复未本地化：把包内未本地化的模组复制到该包的包文件夹。"""
         with self._lock:
+            before_sig = self._addons_sig()
             p = self._pack_store.get(name)
             if p is None:
                 return {"ok": False, "message": "整合包不存在", "state": self._snapshot()}
@@ -1150,8 +1247,9 @@ class Bridge:
             if fails:
                 msg += (f"；失败 {len(fails)} 个：" +
                         "；".join(f"{r.entry.display_name}: {r.message}" for r in fails[:3]))
+            hint = self._game_hint(before_sig)
             self._rescan()
-            return {"ok": True, "message": msg, "state": self._snapshot()}
+            return {"ok": True, "message": msg, "state": self._snapshot(), "gameHint": hint}
 
     def pack_export_many(self, names: list) -> dict:
         with self._lock:
@@ -1184,6 +1282,7 @@ class Bridge:
 
     def pack_archive_many(self, names: list) -> dict:
         with self._lock:
+            before_sig = self._addons_sig()
             if not self._addons_dir:
                 return {"ok": False, "message": "未检测到游戏目录", "state": self._snapshot()}
             ok = 0
@@ -1198,11 +1297,12 @@ class Bridge:
                     failed.append(f"{p.name}（缺 {len(res['missing'])}）")
                 else:
                     ok += 1
+            hint = self._game_hint(before_sig)
             self._rescan()
             msg = f"已归档 {ok} 个整合包"
             if failed:
                 msg += f"；无法归档 {len(failed)} 个：" + "、".join(failed[:5])
-            return {"ok": True, "message": msg, "state": self._snapshot()}
+            return {"ok": True, "message": msg, "state": self._snapshot(), "gameHint": hint}
 
     def pack_archive_info(self, name: str) -> dict:
         with self._lock:
@@ -1221,6 +1321,7 @@ class Bridge:
 
     def pack_archive(self, name: str, overwrite: bool = True) -> dict:
         with self._lock:
+            before_sig = self._addons_sig()
             pack = self._pack_store.get(name)
             if pack is None:
                 return {"ok": False, "message": "整合包不存在", "state": self._snapshot()}
@@ -1235,13 +1336,15 @@ class Bridge:
                         "message": msg, "state": self._snapshot()}
             msg = (f"已归档到 {dest}：复制 {result['copied']} 个文件，"
                    f"跳过 {len(result['skipped'])}，缺失 {len(result['missing'])}")
+            hint = self._game_hint(before_sig)
             self._rescan()
-            return {"ok": True, "message": msg, "state": self._snapshot(),
+            return {"ok": True, "message": msg, "state": self._snapshot(), "gameHint": hint,
                     "result": {"dir": str(dest), "copied": result["copied"],
                                "skipped": len(result["skipped"]), "missing": result["missing"]}}
 
     def pack_from_folder(self) -> dict:
         with self._lock:
+            before_sig = self._addons_sig()
             if not self._addons_dir:
                 return {"ok": False, "message": "未检测到游戏目录", "state": self._snapshot()}
             if self._window is None:
@@ -1282,10 +1385,11 @@ class Bridge:
                         copied += 1
                     except OSError:
                         skipped += 1
+            hint = self._game_hint(before_sig)
             self._rescan()
             msg = f"从文件夹载入：复制 {copied} 个文件，跳过 {skipped} 个同名文件"
             return {"ok": True, "state": self._snapshot(), "names": names,
-                    "packName": src.name, "message": msg}
+                    "packName": src.name, "message": msg, "gameHint": hint}
 
     def pack_export(self, name: str) -> dict:
         with self._lock:
@@ -1356,6 +1460,7 @@ class Bridge:
 
     def pack_switch(self, name: str, mode: str, choices=None) -> dict:
         with self._lock:
+            before_sig = self._addons_sig()
             pack = self._pack_store.get(name)
             if pack is None:
                 return {"ok": False, "message": "整合包不存在", "state": self._snapshot()}
@@ -1378,7 +1483,7 @@ class Bridge:
             if mode == packs.MODE_OVERLAY:
                 plan = packs.plan_overlay([pack], self._entries, self._addons_dir,
                                           previous=self._overlay_previous())
-                return self._finish_overlay(plan, [pack.name])
+                return self._finish_overlay(plan, [pack.name], before_sig)
             folder = packs.pack_folder_path(self._addons_dir, pack.name)
             plan = packs.plan_switch(pack, packs.MODE_EXCLUSIVE, self._entries, folder_dir=folder)
             results, copy_fail = self._apply_move_plan(plan)
@@ -1396,8 +1501,9 @@ class Bridge:
                 msg += f"、移动失败 {len(fails)}"
             if copy_fail:
                 msg += f"、复制失败 {copy_fail}"
+            hint = self._game_hint(before_sig)
             self._rescan()
-            return {"ok": True, "message": msg, "state": self._snapshot()}
+            return {"ok": True, "message": msg, "state": self._snapshot(), "gameHint": hint}
 
     def overlay_preview(self, names: list) -> dict:
         with self._lock:
@@ -1419,6 +1525,7 @@ class Bridge:
 
     def overlay_apply(self, names: list, choices=None) -> dict:
         with self._lock:
+            before_sig = self._addons_sig()
             plist = []
             for n in names or []:
                 p = self._pack_store.get(n)
@@ -1447,9 +1554,9 @@ class Bridge:
                     self._pack_store.save()
             plan = packs.plan_overlay(plist, self._entries, self._addons_dir,
                                       previous=self._overlay_previous())
-            return self._finish_overlay(plan, [p.name for p in plist])
+            return self._finish_overlay(plan, [p.name for p in plist], before_sig)
 
-    def _finish_overlay(self, plan, names: list[str]) -> dict:
+    def _finish_overlay(self, plan, names: list[str], before_sig: str = "") -> dict:
         results, copy_fail = self._apply_move_plan(plan)
         fails = [r for r in results if not r.ok]
         self._pack_store.set_active_many(names, packs.MODE_OVERLAY)
@@ -1467,8 +1574,9 @@ class Bridge:
             msg += f"、移动失败 {len(fails)}"
         if copy_fail:
             msg += f"、复制失败 {copy_fail}"
+        hint = self._game_hint(before_sig) if before_sig else False
         self._rescan()
-        return {"ok": True, "message": msg, "state": self._snapshot()}
+        return {"ok": True, "message": msg, "state": self._snapshot(), "gameHint": hint}
 
     # ------------------------------------------------------------ move helper
     def _copy_files_to_root(self, files: list[Path]) -> tuple[list[Path], int]:

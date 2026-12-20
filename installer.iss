@@ -1,6 +1,6 @@
 ; Inno Setup script for L4D2 模组管理器
 #define MyAppName "L4D2 模组管理器"
-#define MyAppVersion "1.9.3"
+#define MyAppVersion "1.9.4"
 #define MyAppExeName "L4D2ModManager.exe"
 #define MyAppPublisher "YS"
 

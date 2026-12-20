@@ -15,7 +15,7 @@ from typing import Optional
 from . import vpk
 
 APP_NAME = "L4D2 模组管理器"
-APP_VERSION = "1.9.3"
+APP_VERSION = "1.9.4"
 DISABLED_DIR_NAME = "disabled"
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp"}
 COVER_SUFFIXES = (".jpg", ".png", ".gif")
@@ -300,6 +300,99 @@ def read_addonlist(path: Path) -> dict[str, str]:
     for m in re.finditer(r'^\s*"([^"]+\.vpk)"\s+"([01])"\s*$', text, re.M):
         out[m.group(1).lower()] = m.group(2)
     return out
+
+
+_ADDONLIST_VPK_RE = re.compile(r'^(\s*)"([^"]+\.vpk)"(\s+)"([01])"\s*$', re.I)
+
+
+def sync_addonlist(addons_dir: Path) -> dict:
+    """把 left4dead2/addonlist.txt 同步成 addons 根目录里的 VPK 列表（游戏的花名册）。
+
+    规则照游戏引擎自己刷新时的做法（ReconcileAddonListFile）：
+    - addons 根目录里的 *.vpk：花名册里保证有一行，值为 "1"
+    - 花名册里是 .vpk、但文件已不在根目录的条目：删掉
+    - 带路径的条目（workshop\\xxx.vpk 这类）和其它条目：不动
+    写盘前把原文件备份为 addonlist.txt.bak；内容没变就不写盘。
+    返回 {"changed": bool, "added": [...], "removed": [...], "enabled": [...]}。
+    """
+    addons_dir = Path(addons_dir)
+    al_path = addons_dir.parent / "addonlist.txt"
+    result: dict = {"changed": False, "added": [], "removed": [], "enabled": []}
+    try:
+        root = {
+            p.name.lower(): p.name
+            for p in addons_dir.iterdir()
+            if p.is_file() and p.suffix.lower() == ".vpk"
+        }
+    except OSError:
+        return result
+    existed = al_path.is_file()
+    if existed:
+        try:
+            raw = al_path.read_bytes()
+        except OSError:
+            return result
+        text = raw.decode("gb18030", errors="replace")
+        eol = "\r\n" if "\r\n" in text else "\n"
+    else:
+        if not root:
+            return result
+        text = '"AddonList"\n{\n}\n'
+        eol = "\n"
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for ln in text.splitlines():
+        m = _ADDONLIST_VPK_RE.match(ln)
+        if not m:
+            out.append(ln)
+            continue
+        name = m.group(2)
+        low = name.lower()
+        if "\\" in name or "/" in name:
+            out.append(ln)
+            continue
+        if low in root:
+            seen.add(low)
+            if m.group(4) == "1":
+                out.append(ln)
+            else:
+                out.append(f'{m.group(1)}"{name}"{m.group(3)}"1"')
+                result["enabled"].append(name)
+        else:
+            result["removed"].append(name)
+
+    missing = [root[k] for k in sorted(root) if k not in seen]
+    if missing:
+        add_lines = [f'\t"{name}"\t\t"1"' for name in missing]
+        for i in range(len(out) - 1, -1, -1):
+            if out[i].strip() == "}":
+                out[i:i] = add_lines
+                break
+        else:
+            out.extend(add_lines)
+        result["added"] = missing
+
+    if not (result["added"] or result["removed"] or result["enabled"]):
+        return result
+    result["changed"] = True
+    try:
+        if existed:
+            shutil.copyfile(str(al_path), str(al_path) + ".bak")
+    except OSError:
+        pass
+    data = (eol.join(out) + eol).encode("gb18030", errors="replace")
+    tmp_path = al_path.with_name(al_path.name + ".tmp")
+    try:
+        tmp_path.write_bytes(data)
+        os.replace(str(tmp_path), str(al_path))
+    except OSError:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        result["changed"] = False
+    return result
 
 
 def _parse_one(path: Path) -> tuple[Optional[vpk.VpkSummary], str]:

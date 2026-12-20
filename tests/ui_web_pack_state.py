@@ -56,7 +56,7 @@ shutil.copy2(SRC, addons / "disabled" / "333333.vpk")
 inst = steam.GameInstall(root=root, addons=addons)
 bridge = Bridge()
 bridge._set_game(inst, save=False)
-bridge.settings_set({"onboardingDone": True})  # 已有用户：跳过首次启动的新手引导
+bridge.settings_set({"onboardingDone": True, "addonlistSync": False})  # 已有用户：跳过引导 + 关掉游戏联动提示
 bridge.pack_save({"name": "P", "description": "", "members": ["111111.vpk", "222222.vpk", "333333.vpk"],
                   "oldName": None})
 

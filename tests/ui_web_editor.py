@@ -46,7 +46,7 @@ inst = steam.GameInstall(root=root, addons=addons)
 
 bridge = Bridge()
 bridge._set_game(inst, save=False)
-bridge.settings_set({"onboardingDone": True})  # 已有用户：跳过首次启动的新手引导
+bridge.settings_set({"onboardingDone": True, "addonlistSync": False})  # 已有用户：跳过引导 + 关掉游戏联动提示
 bridge.pack_save({"name": "测试包", "description": "", "members": ["a.vpk"], "oldName": None})
 
 import webview  # noqa: E402

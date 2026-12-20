@@ -58,7 +58,7 @@ NEW_BYTES = A_BYTES[:-1] + bytes([A_BYTES[-1] ^ 0x5A])     # 同大小、不同�
 inst = steam.GameInstall(root=root, addons=addons)
 bridge = Bridge()
 bridge._set_game(inst, save=False)
-bridge.settings_set({"onboardingDone": True})  # 已有用户：跳过首次启动的新手引导
+bridge.settings_set({"onboardingDone": True, "addonlistSync": False})  # 已有用户：跳过引导 + 关掉游戏联动提示
 bridge.pack_save({"name": "冲突测试包", "description": "", "members": ["999999.vpk", "777777.vpk"],
                   "oldName": None})
 
