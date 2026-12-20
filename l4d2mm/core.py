@@ -15,7 +15,7 @@ from typing import Optional
 from . import vpk
 
 APP_NAME = "L4D2 模组管理器"
-APP_VERSION = "1.9.7"
+APP_VERSION = "1.9.8"
 DISABLED_DIR_NAME = "disabled"
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp"}
 COVER_SUFFIXES = (".jpg", ".png", ".gif")

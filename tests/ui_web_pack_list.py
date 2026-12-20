@@ -125,19 +125,22 @@ def driver():
         check("右键菜单有 10 项", n_items == 10, n_items)
         js("document.body.click(); 'ok'")
 
-        # 5) 批量选择 → 批量条 → 批量菜单 → 批量改描述
+        # 5) 唯一复选框 = 选中（叠加启用 + 批量操作共用）→ 批量条 → 批量菜单 → 批量改描述
+        n_cb = js("(() => [...document.querySelectorAll('#packList .pack-row')].map(r => r.querySelectorAll('input[type=checkbox]').length))()")
+        check("每行只有一个复选框（叠加 + 批量共用）", all(x == 1 for x in n_cb), n_cb)
         js("""(() => {
-              const cb = [...document.querySelectorAll('#packList input[data-pksel]')]
-                .find(c => c.dataset.pksel === '甲');
+              const cb = [...document.querySelectorAll('#packList input[data-pick]')]
+                .find(c => c.dataset.pick === '甲');
               cb.click(); return 'ok';
             })()""")
         time.sleep(0.3)
         js("""(() => {
-              const cb = [...document.querySelectorAll('#packList input[data-pksel]')]
-                .find(c => c.dataset.pksel === '乙X');
+              const cb = [...document.querySelectorAll('#packList input[data-pick]')]
+                .find(c => c.dataset.pick === '乙X');
               cb.click(); return 'ok';
             })()""")
         time.sleep(0.3)
+        check("勾选同时进叠加集（ui.overlay 2 个）", js("ui.overlay.length") == 2, js("ui.overlay"))
         check("批量条出现且已选 2 个",
               js("!document.querySelector('#packBulkBar').classList.contains('hidden')")
               and "已选 2" in (js("document.querySelector('#packBulkCount').innerText") or ""),

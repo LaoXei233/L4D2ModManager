@@ -105,8 +105,7 @@ const ui = {
   sel: new Set(),
   current: null,
   pack: null,
-  overlay: [],        // 叠加勾选（顺序 = 列表顺序）
-  packSel: new Set(), // 左侧整合包列表的批量选择
+  overlay: [],        // 左侧列表的勾选（唯一一套：叠加启用 + 批量操作都用它；顺序 = 列表顺序）
   packQ: '',
   packFilter: 'all',
   packSort: 'order',
@@ -271,7 +270,6 @@ function pruneState() {
   if (ui.current && !ids.has(ui.current)) ui.current = null;
   const names = new Set(S.packs.map((p) => p.name));
   ui.overlay = ui.overlay.filter((n) => names.has(n));
-  ui.packSel = new Set([...ui.packSel].filter((n) => names.has(n)));
   if (ui.pack && !names.has(ui.pack)) ui.pack = null;
   if (!ui.pack && S.packs.length) ui.pack = S.activePacks[0] && names.has(S.activePacks[0]) ? S.activePacks[0] : S.packs[0].name;
   const accKeys = new Set(['all', ...S.accounts.map((a) => a.key)]);
@@ -868,11 +866,9 @@ function renderPacks() {
     const checked = ui.overlay.includes(p.name);
     const st = packStateOf(p);
     const h = packHealth(p.name) || {};
-    const sel = ui.packSel.has(p.name);
     return `<div class="pack-row ${ui.pack === p.name ? 'cur' : ''}" data-pack="${esc(p.name)}"
         draggable="${canDrag ? 'true' : 'false'}" title="双击改名 · 右键更多操作">
-      <input type="checkbox" data-pick="${esc(p.name)}" ${checked ? 'checked' : ''} title="勾选：叠加启用时包含此包" aria-label="叠加勾选">
-      <input type="checkbox" data-pksel="${esc(p.name)}" ${sel ? 'checked' : ''} title="勾选：批量操作" aria-label="批量选择">
+      <input type="checkbox" data-pick="${esc(p.name)}" ${checked ? 'checked' : ''} title="勾选：叠加启用 / 批量操作都按勾选的包走" aria-label="选中整合包">
       <div class="pmain">
         <div class="pline">
           <span class="pname" title="${esc(p.name)}">${esc(p.name)}</span>
@@ -891,9 +887,10 @@ function renderPacks() {
   $('#navPacks').textContent = String(S.packs.length);
   const bar = $('#packBulkBar');
   if (bar) {
-    bar.classList.toggle('hidden', ui.packSel.size === 0);
+    const selCount = orderedOverlay().length;
+    bar.classList.toggle('hidden', selCount === 0);
     const bc = $('#packBulkCount');
-    if (bc) bc.textContent = `已选 ${ui.packSel.size} 个整合包`;
+    if (bc) bc.textContent = `已选 ${selCount} 个整合包`;
   }
   syncPackListLabels();
 
@@ -1299,7 +1296,7 @@ async function doSwitch(name) {
 
 async function doOverlay(names) {
   const list = Array.isArray(names) && names.length ? names : orderedOverlay();
-  if (!list.length) { toast('先在左侧列表的「叠」列勾选整合包', 'warn'); return; }
+  if (!list.length) { toast('先在左侧列表勾选整合包', 'warn'); return; }
   const r = await call('overlay_preview', list);
   if (!r.ok) { toast(r.message || '预览失败', 'error'); return; }
   const p = r.plan;
@@ -1450,7 +1447,6 @@ async function confirmDeletePack(names) {
   if (!res || res.value !== 'ok') return;
   if (names.length === 1) absorb(await call('pack_delete', names[0]));
   else absorb(await call('packs_delete_many', names));
-  ui.packSel = new Set();
   if (ui.pack && !S.packs.some((p) => p.name === ui.pack)) {
     ui.pack = S.packs.length ? S.packs[0].name : null;
   }
@@ -1458,12 +1454,13 @@ async function confirmDeletePack(names) {
 }
 
 /* ----------------------------------------------------------- pack bulk ops */
-function packSelOrdered() {
-  return S.packs.filter((p) => ui.packSel.has(p.name)).map((p) => p.name);
+/* 左侧列表的勾选只有一份：批量操作的对象 = 当前勾选的包（= 叠加启用的那批） */
+function selectedPackNames() {
+  return orderedOverlay();
 }
 
 function openPackBulkMenu() {
-  const names = packSelOrdered();
+  const names = selectedPackNames();
   if (!names.length) { toast('先在左侧列表勾选要批量操作的整合包', 'warn'); return; }
   const btn = $('#btnPackBulk');
   openDropMenu(btn, [
@@ -1508,7 +1505,6 @@ async function bulkMerge(names) {
   absorb(await call('packs_merge', names,
     res.body.querySelector('#mgName').value.trim(),
     res.body.querySelector('#mgDesc').value.trim()));
-  ui.packSel = new Set();
   renderAll();
 }
 
@@ -2391,22 +2387,15 @@ function bind() {
     }
   });
 
-  // packs list
+  // packs list：一个复选框 = 选中（叠加启用 + 批量操作共用这一份勾选）
   $('#packList').addEventListener('change', (e) => {
     const pick = e.target.closest('input[data-pick]');
-    if (pick) {
-      const name = pick.dataset.pick;
-      if (pick.checked) { if (!ui.overlay.includes(name)) ui.overlay.push(name); }
-      else ui.overlay = ui.overlay.filter((n) => n !== name);
-      ui.overlay = orderedOverlay();          // 叠加生效顺序 = 列表顺序
-      return;
-    }
-    const sel = e.target.closest('input[data-pksel]');
-    if (sel) {
-      if (sel.checked) ui.packSel.add(sel.dataset.pksel);
-      else ui.packSel.delete(sel.dataset.pksel);
-      renderPacks();
-    }
+    if (!pick) return;
+    const name = pick.dataset.pick;
+    if (pick.checked) { if (!ui.overlay.includes(name)) ui.overlay.push(name); }
+    else ui.overlay = ui.overlay.filter((n) => n !== name);
+    ui.overlay = orderedOverlay();          // 生效顺序 = 列表顺序
+    renderPacks();                          // 批量条计数 / 可见性跟着刷新
   });
   $('#packList').addEventListener('click', async (e) => {
     const act = e.target.closest('[data-pact]');
@@ -2417,7 +2406,7 @@ function bind() {
       return;
     }
     const row = e.target.closest('.pack-row');
-    if (!row || e.target.matches('input[data-pick], input[data-pksel], input.prename')) return;
+    if (!row || e.target.matches('input[data-pick], input.prename')) return;
     ui.pack = row.dataset.pack;
     renderPacks();
   });
