@@ -17,6 +17,9 @@ sys.path.insert(0, str(ROOT))
 
 from l4d2mm import steam  # noqa: E402
 from l4d2mm.webui import Bridge  # noqa: E402
+from l4d2mm import webui as _webui  # noqa: E402
+_webui._l4d2_running = lambda: False  # 测完别去重启本机可能正开着的 L4D2
+
 
 REAL = Path(os.environ.get("L4D2_ADDONS_DIR",
                       r"D:\SteamLibrary\steamapps\common\Left 4 Dead 2\left4dead2\addons"))

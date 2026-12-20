@@ -125,6 +125,8 @@ UI_DEFAULTS = {
     "onboardingDone": False,
     # 游戏联动：改模组文件后同步 addonlist.txt（花名册）；游戏在跑时弹提示。
     "addonlistSync": True,
+    # 切换整合包 / 叠加启用成功后：游戏没在运行时，询问要不要现在启动游戏
+    "askLaunchAfterSwitch": True,
 }
 
 
@@ -339,6 +341,42 @@ class Bridge:
         touched = sync_changed or (self._addons_sig() != before_sig)
         return bool(touched and _l4d2_running())
 
+    def _switch_effects(self, before_sig: str) -> dict:
+        """切换整合包 / 叠加启用成功后的游戏联动。
+
+        只有真的改了文件（addons 根目录签名变了 / addonlist 被改写）才：
+        - 游戏在跑 → 结束 left4dead2.exe → 用 Steam 重新启动（重启了就不再弹旧提示）
+        - 游戏没在跑 → askLaunch=True（前端弹「要现在启动游戏吗？」，设置 askLaunchAfterSwitch 可关）
+        - 关不掉游戏 → 退回旧的「游戏正在运行」提示（gameHint=True）
+        「游戏联动」总开关（ui.addonlistSync）关掉时什么都不做。
+        """
+        out = {"gameHint": False, "askLaunch": False, "restarted": False, "restartFailed": False}
+        if not self._addons_dir:
+            return out
+        s = self.settings_get()
+        if not s.get("addonlistSync", True):
+            return out
+        touched = self._addons_sig() != before_sig
+        try:
+            sync_changed = bool(core.sync_addonlist(Path(self._addons_dir)).get("changed"))
+        except Exception:  # noqa: BLE001
+            sync_changed = False
+        if not (touched or sync_changed):
+            return out
+        ask = bool(s.get("askLaunchAfterSwitch", True))
+        if _l4d2_running():
+            if not _kill_l4d2():
+                out["gameHint"] = True      # 关不掉：退回「回游戏 → 附加组件 → 返回」提示
+                return out
+            if _relaunch_l4d2():
+                out["restarted"] = True
+            else:
+                out["restartFailed"] = True
+                out["askLaunch"] = ask
+            return out
+        out["askLaunch"] = ask
+        return out
+
     def _retry_after_locked(self, retry, undo_base: int = 0):
         """文件被 L4D2 占用（WinError 32/33）时：结束游戏 → 重来一次 → 重新启动游戏。
 
@@ -360,8 +398,16 @@ class Bridge:
             self._undo_stack.append({"moves": moves, "copies": copies})
         if _relaunch_l4d2():
             tail = "（L4D2 开着占用文件：已自动关闭，改完后已重新启动游戏）"
+            if isinstance(out, dict):
+                out["restarted"] = True
+                out["restartFailed"] = False
+                out["askLaunch"] = False
+                out["gameHint"] = False
         else:
             tail = "（L4D2 开着占用文件：已自动关闭，改完后重启游戏失败，请手动开）"
+            if isinstance(out, dict):
+                out["restarted"] = False
+                out["restartFailed"] = True
         if isinstance(out, dict):
             out["message"] = (out.get("message") or "") + tail
         return out
@@ -651,6 +697,7 @@ class Bridge:
         cur["conflictRemember"] = bool(raw.get("conflictRemember")) if isinstance(raw, dict) else False
         cur["onboardingDone"] = bool(raw.get("onboardingDone")) if isinstance(raw, dict) else False
         cur["addonlistSync"] = bool(raw.get("addonlistSync", True)) if isinstance(raw, dict) else True
+        cur["askLaunchAfterSwitch"] = bool(raw.get("askLaunchAfterSwitch", True)) if isinstance(raw, dict) else True
         return cur
 
     def settings_set(self, payload: dict) -> dict:
@@ -667,6 +714,8 @@ class Bridge:
                 cur["onboardingDone"] = bool(payload["onboardingDone"])
             if "addonlistSync" in payload:
                 cur["addonlistSync"] = bool(payload["addonlistSync"])
+            if "askLaunchAfterSwitch" in payload:
+                cur["askLaunchAfterSwitch"] = bool(payload["askLaunchAfterSwitch"])
             for key in ("glass", "blur"):
                 if key in payload:
                     try:
@@ -1578,9 +1627,13 @@ class Bridge:
                 msg += f"、移动失败 {len(fails)}"
             if copy_fail:
                 msg += f"、复制失败 {copy_fail}"
-            hint = self._game_hint(before_sig)
+            eff = self._switch_effects(before_sig)
+            if eff.get("restarted"):
+                msg += "（L4D2 正在运行：改完后已重新启动游戏）"
+            elif eff.get("restartFailed"):
+                msg += "（已关闭 L4D2，但重新启动失败，请手动启动）"
             self._rescan()
-            return {"ok": True, "message": msg, "state": self._snapshot(), "gameHint": hint}
+            return {"ok": True, "message": msg, "state": self._snapshot(), **eff}
 
     def overlay_preview(self, names: list) -> dict:
         with self._lock:
@@ -1662,9 +1715,14 @@ class Bridge:
             msg += f"、移动失败 {len(fails)}"
         if copy_fail:
             msg += f"、复制失败 {copy_fail}"
-        hint = self._game_hint(before_sig) if before_sig else False
+        eff = self._switch_effects(before_sig) if before_sig else {
+            "gameHint": False, "askLaunch": False, "restarted": False, "restartFailed": False}
+        if eff.get("restarted"):
+            msg += "（L4D2 正在运行：改完后已重新启动游戏）"
+        elif eff.get("restartFailed"):
+            msg += "（已关闭 L4D2，但重新启动失败，请手动启动）"
         self._rescan()
-        return {"ok": True, "message": msg, "state": self._snapshot(), "gameHint": hint}
+        return {"ok": True, "message": msg, "state": self._snapshot(), **eff}
 
     # ------------------------------------------------------------ move helper
     def _copy_files_to_root(self, files: list[Path]) -> tuple[list[Path], int]:

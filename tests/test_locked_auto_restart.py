@@ -134,6 +134,8 @@ check("switch: 重启了一次游戏", state["launch"] == 1, state["launch"])
 check("switch: 包外 b 被禁用（根里没了）", not (addons2 / "b.vpk").exists())
 check("switch: disabled/b.vpk 存在", (addons2 / "disabled" / "b.vpk").is_file())
 check("switch: 包成员 a 还在根", (addons2 / "a.vpk").is_file())
+check("switch: 占用路径重试后 restarted=True、不再询问",
+      r2.get("restarted") is True and r2.get("askLaunch") is False, r2)
 
 # ------------------------------------------------ 3) 关不掉游戏时：回退报移动失败
 root3, addons3 = make_fixture("l4d2bh_lock_fail_")

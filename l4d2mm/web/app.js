@@ -246,6 +246,7 @@ function absorb(r) {
   }
   if (r.message) toast(r.message, r.ok === false ? 'error' : 'ok');
   if (r.gameHint) showGameHint();
+  if (r.askLaunch) askLaunchGame();
   return r;
 }
 
@@ -261,6 +262,34 @@ function showGameHint() {
       <div class="sub" style="margin-top:8px">已同步 addonlist.txt，打开菜单就能看到新模组。</div>`,
     buttons: [{ label: '知道了', value: 'ok', kind: 'primary' }],
   }).then(() => { gameHintOpen = false; });
+}
+
+/* 切换整合包 / 叠加启用后（1.9.9）：游戏没在跑 → 问要不要现在启动游戏。
+   弹窗里的「以后不再询问」= 把设置 ui.askLaunchAfterSwitch 关掉（设置里可再打开）。 */
+let askLaunchOpen = false;
+function askLaunchGame() {
+  if (askLaunchOpen) return;
+  askLaunchOpen = true;
+  openDialog({
+    title: '启动游戏？',
+    html: `<div>整合包已经换好了。要现在启动 Left 4 Dead 2 吗？</div>
+      <label class="radio" style="margin-top:10px"><input type="checkbox" id="askLaunchNoMore">
+        <span><span class="rl">以后不再询问</span><br>
+        <span class="rd">之后可在「设置 → 切换整合包后」里重新打开这项询问</span></span></label>`,
+    buttons: [{ label: '先不启动', value: 'no', kind: 'ghost' },
+              { label: '启动游戏', value: 'yes', kind: 'primary' }],
+    onOpen(el) {
+      const cb = el.querySelector('#askLaunchNoMore');
+      if (cb) cb.addEventListener('change', async () => {
+        if (!cb.checked) return;
+        S.settings.askLaunchAfterSwitch = false;
+        await saveSettings({ askLaunchAfterSwitch: false });
+      });
+    },
+  }).then(async (res) => {
+    askLaunchOpen = false;
+    if (res && res.value === 'yes') absorb(await call('launch_game'));
+  });
 }
 
 function pruneState() {
@@ -2071,7 +2100,12 @@ function openSettings() {
     <div class="field"><label>游戏联动</label>
       <label class="radio"><input type="checkbox" id="setAddonlistSync" ${s.addonlistSync ? 'checked' : ''}>
         <span><span class="rl">游戏运行时自动同步花名册并提示</span><br>
-        <span class="rd">改完模组同步写 addonlist.txt（游戏的花名册）；L4D2 在运行时弹窗提示回游戏刷新</span></span></label>
+        <span class="rd">改完模组同步写 addonlist.txt（游戏的花名册）；切换整合包 / 叠加启用后游戏在跑 → 自动重启游戏；其它操作在跑时弹窗提示回游戏刷新</span></span></label>
+    </div>
+    <div class="field"><label>切换整合包后</label>
+      <label class="radio"><input type="checkbox" id="setAskLaunchAfterSwitch" ${s.askLaunchAfterSwitch ? 'checked' : ''}>
+        <span><span class="rl">游戏没在运行时，询问是否现在启动游戏</span><br>
+        <span class="rd">切换整合包 / 叠加启用真的改了文件后：游戏开着就自动重启；没开就弹窗问「要现在启动游戏吗？」。弹窗里勾了「以后不再询问」会自动关掉这项，可随时在这里再打开</span></span></label>
     </div>
     <div class="field"><label>背景图片</label>
       <div class="btn-row">
@@ -2116,6 +2150,11 @@ function openSettings() {
       if (als) als.addEventListener('change', async () => {
         S.settings.addonlistSync = als.checked;
         await saveSettings({ addonlistSync: als.checked });
+      });
+      const ql = el.querySelector('#setAskLaunchAfterSwitch');
+      if (ql) ql.addEventListener('change', async () => {
+        S.settings.askLaunchAfterSwitch = ql.checked;
+        await saveSettings({ askLaunchAfterSwitch: ql.checked });
       });
       el.querySelectorAll('input[name=setTheme]').forEach((r) => r.addEventListener('change', async () => {
         S.settings.theme = r.value; applySettings(S.settings); await saveSettings({ theme: r.value });

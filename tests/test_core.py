@@ -56,8 +56,8 @@ check("scan total count", len(result.entries) >= 171, len(result.entries))
 check("scan states split",
       len(enabled) + len(disabled) == len(result.entries) and len(enabled) > 0,
       f"enabled={len(enabled)} disabled={len(disabled)}")
-workshop = [e for e in enabled if e.workshop_id]
-check("scan workshop ids", len(workshop) >= 100, len(workshop))  # 启用集随切包变化，留足余量
+workshop = [e for e in result.entries if e.workshop_id]
+check("scan workshop ids", len(workshop) >= 100, len(workshop))  # 启用/禁用都算：启用集随切包变化（切成小包时启用只剩几个）
 without_title = [e for e in enabled if not e.addon_title]
 print("no addonTitle:", len(without_title))
 print("no addoninfo parse:", sum(1 for e in enabled if not e.addon))
